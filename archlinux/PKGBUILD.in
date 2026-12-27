@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Local overlay. The metadata and checksums are generated from the verified inputs.
+options=(!strip !debug !lto !zipman !purge)
+source=(stock.pkg.tar.zst "libkwin.so.$pkgver" window.h)
+noextract=(stock.pkg.tar.zst)
+package() {
+    bsdtar -xf stock.pkg.tar.zst -C "$pkgdir" usr
+    install -m755 "libkwin.so.$pkgver" "$pkgdir/usr/lib/"
+    install -m644 window.h "$pkgdir/usr/include/kwin/"
+}

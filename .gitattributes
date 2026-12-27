@@ -1,0 +1,2 @@
+# A unified diff uses a space to identify unchanged blank lines.
+*.patch whitespace=-blank-at-eol

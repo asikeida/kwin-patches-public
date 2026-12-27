@@ -1,0 +1,289 @@
+diff --git a/autotests/integration/dnd_test.cpp b/autotests/integration/dnd_test.cpp
+index e6390df..983f50c 100644
+--- a/autotests/integration/dnd_test.cpp
++++ b/autotests/integration/dnd_test.cpp
+@@ -27,6 +27,7 @@
+ #include <QFutureWatcher>
+ #include <QMimeDatabase>
+ #include <QMimeType>
++#include <QScopeGuard>
+ #include <QtConcurrent>
+ 
+ #include <fcntl.h>
+@@ -73,6 +74,8 @@ private Q_SLOTS:
+     void cleanup();
+ 
+     void pointerDrag();
++    void sourceDoesNotRaiseOnDrag_data();
++    void sourceDoesNotRaiseOnDrag();
+     void pointerSubSurfaceDrag();
+     void pointerDragAction_data();
+     void pointerDragAction();
+@@ -140,6 +143,98 @@ void DndTest::cleanup()
+     Test::destroyWaylandConnection();
+ }
+ 
++void DndTest::sourceDoesNotRaiseOnDrag_data()
++{
++    QTest::addColumn<bool>("active");
++    QTest::addColumn<bool>("cancel");
++
++    QTest::newRow("active-cancel") << true << true;
++    QTest::newRow("inactive-cancel") << false << true;
++    QTest::newRow("active-drop") << true << false;
++}
++
++void DndTest::sourceDoesNotRaiseOnDrag()
++{
++    QFETCH(bool, active);
++    QFETCH(bool, cancel);
++    QVERIFY(Test::waitForWaylandPointer());
++    const auto restoreOptions = qScopeGuard([clickRaise = options->isClickRaise(), command = options->commandWindow1()] {
++        options->setClickRaise(clickRaise);
++        options->setCommandWindow1(command);
++    });
++    options->setClickRaise(true);
++    options->setCommandWindow1(Options::MouseActivateRaiseOnReleaseAndPassClick);
++
++    auto pointer = Test::waylandSeat()->createPointer(Test::waylandSeat());
++    auto dataDevice = Test::waylandDataDeviceManager()->getDataDevice(Test::waylandSeat(), Test::waylandSeat());
++    auto dataSource = Test::waylandDataDeviceManager()->createDataSource(Test::waylandSeat());
++    dataSource->offer(QStringLiteral("text/plain"));
++    dataSource->setDragAndDropActions(KWayland::Client::DataDeviceManager::DnDAction::Copy);
++    QSignalSpy buttonSpy(pointer, &KWayland::Client::Pointer::buttonStateChanged);
++    QSignalSpy dragEnteredSpy(dataDevice, &KWayland::Client::DataDevice::dragEntered);
++    QSignalSpy dragLeftSpy(dataDevice, &KWayland::Client::DataDevice::dragLeft);
++
++    auto sourceSurface = Test::createSurface();
++    auto sourceShell = Test::createXdgToplevelSurface(sourceSurface.get());
++    Window *source = Test::renderAndWaitForShown(sourceSurface.get(), QSize(100, 100), Qt::red);
++    QVERIFY(source);
++    source->move(QPoint(0, 0));
++
++    auto targetSurface = Test::createSurface();
++    auto targetShell = Test::createXdgToplevelSurface(targetSurface.get());
++    Window *target = Test::renderAndWaitForShown(targetSurface.get(), QSize(100, 100), Qt::blue);
++    QVERIFY(target);
++    target->move(QPoint(75, 0));
++
++    if (active) {
++        workspace()->requestFocus(source);
++    }
++    QCOMPARE(source->isActive(), active);
++    QCOMPARE(workspace()->stackingOrder(), (QList{source, target}));
++
++    quint32 time = 0;
++    Test::pointerMotion(QPoint(50, 50), time++);
++    Test::pointerButtonPressed(BTN_LEFT, time++);
++    QVERIFY(buttonSpy.wait());
++    QCOMPARE(workspace()->stackingOrder(), (QList{source, target}));
++
++    dataDevice->startDrag(buttonSpy.last().at(0).value<quint32>(), dataSource, sourceSurface.get());
++    QVERIFY(dragEnteredSpy.wait());
++    QCOMPARE(workspace()->stackingOrder(), (QList{source, target}));
++
++    if (!cancel) {
++        // Drop in the overlap. Raising the source would hide the target here.
++        Test::pointerMotion(QPoint(90, 50), time++);
++        QVERIFY(dragEnteredSpy.wait());
++        QCOMPARE(dataDevice->dragSurface(), targetSurface.get());
++        auto offer = dataDevice->takeDragOffer();
++        QVERIFY(offer);
++        QSignalSpy actionSpy(offer.get(), &KWayland::Client::DataOffer::selectedDragAndDropActionChanged);
++        offer->accept(QStringLiteral("text/plain"), dragEnteredSpy.last().at(0).value<quint32>());
++        const auto copy = KWayland::Client::DataDeviceManager::DnDAction::Copy;
++        offer->setDragAndDropActions(copy, copy);
++        QVERIFY(actionSpy.wait());
++        QSignalSpy droppedSpy(dataDevice, &KWayland::Client::DataDevice::dropped);
++        Test::pointerButtonReleased(BTN_LEFT, time++);
++        QVERIFY(droppedSpy.wait());
++        offer->dragAndDropFinished();
++        QCOMPARE(workspace()->stackingOrder(), (QList{source, target}));
++        return;
++    }
++
++    // Cancel the drag and release over the source: its deferred click raise must be gone.
++    Test::keyboardKeyPressed(KEY_ESC, time++);
++    Test::keyboardKeyReleased(KEY_ESC, time++);
++    QVERIFY(dragLeftSpy.wait());
++    Test::pointerButtonReleased(BTN_LEFT, time++);
++    QCOMPARE(workspace()->stackingOrder(), (QList{source, target}));
++
++    Test::pointerButtonPressed(BTN_LEFT, time++);
++    QCOMPARE(workspace()->stackingOrder(), (QList{source, target}));
++    Test::pointerButtonReleased(BTN_LEFT, time++);
++    QCOMPARE(workspace()->stackingOrder(), (QList{target, source}));
++}
++
+ void DndTest::pointerDrag()
+ {
+     // This test verifies that a simple pointer drag-and-drop operation between two Wayland clients works as expected.
+diff --git a/autotests/integration/mouseactions_test.cpp b/autotests/integration/mouseactions_test.cpp
+index 4047fa4..3074429 100644
+--- a/autotests/integration/mouseactions_test.cpp
++++ b/autotests/integration/mouseactions_test.cpp
+@@ -15,6 +15,7 @@
+ #include "workspace.h"
+ 
+ #include <KWayland/Client/surface.h>
++#include <QScopeGuard>
+ #include <linux/input.h>
+ 
+ namespace KWin
+@@ -33,6 +34,8 @@ private Q_SLOTS:
+     void testMouseActivateInteractiveMoveResize();
+     void testMouseActivateAndRaise();
+     void testMouseActivateRaiseOnReleaseAndPassClick();
++    void testActiveWindowRaiseOnRelease_data();
++    void testActiveWindowRaiseOnRelease();
+     void testMouseActivateRaiseOnReleaseAndPassClickInteractiveMoveResize();
+     void testMouseActivateRaiseOnReleaseAndPassClickModal();
+ };
+@@ -226,6 +229,55 @@ void MouseActionsTest::testMouseActivateRaiseOnReleaseAndPassClick()
+     QCOMPARE(workspace()->stackingOrder(), (QList{window1, window2}));
+ }
+ 
++void MouseActionsTest::testActiveWindowRaiseOnRelease_data()
++{
++    QTest::addColumn<bool>("clickRaise");
++    QTest::addColumn<bool>("defer");
++    QTest::addColumn<int>("button");
++    QTest::addColumn<bool>("raiseOnPress");
++
++    QTest::newRow("deferred") << true << true << BTN_LEFT << false;
++    QTest::newRow("immediate") << true << false << BTN_LEFT << true;
++    QTest::newRow("disabled") << false << true << BTN_LEFT << false;
++    QTest::newRow("middle") << true << true << BTN_MIDDLE << true;
++    QTest::newRow("right") << true << true << BTN_RIGHT << true;
++}
++
++void MouseActionsTest::testActiveWindowRaiseOnRelease()
++{
++    QFETCH(bool, clickRaise);
++    QFETCH(bool, defer);
++    QFETCH(int, button);
++    QFETCH(bool, raiseOnPress);
++    const auto restoreOptions = qScopeGuard([clickRaise = options->isClickRaise(), command = options->commandWindow1()] {
++        options->setClickRaise(clickRaise);
++        options->setCommandWindow1(command);
++    });
++    options->setClickRaise(clickRaise);
++    options->setCommandWindow1(defer ? Options::MouseActivateRaiseOnReleaseAndPassClick : Options::MouseActivateRaiseAndPassClick);
++
++    Test::XdgToplevelWindow source;
++    QVERIFY(source.show(QSize(100, 100)));
++    source.m_window->move(QPoint(0, 0));
++
++    Test::XdgToplevelWindow target;
++    QVERIFY(target.show(QSize(100, 100)));
++    target.m_window->move(QPoint(75, 0));
++
++    // Focus-follows-mouse can make a background window active without raising it.
++    workspace()->requestFocus(source.m_window);
++    QVERIFY(source.m_window->isActive());
++    QCOMPARE(workspace()->stackingOrder(), (QList{source.m_window, target.m_window}));
++
++    uint32_t time = 0;
++    Test::pointerMotion(QPoint(50, 50), time++);
++    Test::pointerButtonPressed(button, time++);
++    Window *topOnPress = workspace()->stackingOrder().constLast();
++    Test::pointerButtonReleased(button, time++);
++    QCOMPARE(topOnPress, raiseOnPress ? source.m_window : target.m_window);
++    QCOMPARE(workspace()->stackingOrder().constLast(), clickRaise ? source.m_window : target.m_window);
++}
++
+ void MouseActionsTest::testMouseActivateRaiseOnReleaseAndPassClickInteractiveMoveResize()
+ {
+     // This test verifies that a window will be immediately raised if an interactive move resize
+diff --git a/autotests/integration/pointer_input.cpp b/autotests/integration/pointer_input.cpp
+index da9c093..5d1642d 100644
+--- a/autotests/integration/pointer_input.cpp
++++ b/autotests/integration/pointer_input.cpp
+@@ -33,6 +33,8 @@
+ #include <KWayland/Client/subsurface.h>
+ #include <KWayland/Client/surface.h>
+ 
++#include <QScopeGuard>
++
+ #include <linux/input.h>
+ 
+ #if KWIN_BUILD_X11
+@@ -1012,6 +1014,12 @@ void PointerInputTest::testMouseActionActiveWindow()
+     workspace()->slotReconfigure();
+     QCOMPARE(options->isClickRaise(), clickRaise);
+ 
++    // This test checks stacking on press, independent of the previous test's configuration.
++    const auto restoreCommand = qScopeGuard([command = options->commandWindow1()] {
++        options->setCommandWindow1(command);
++    });
++    options->setCommandWindow1(Options::MouseActivateRaiseAndPassClick);
++
+     // create two windows
+     QSignalSpy windowAddedSpy(workspace(), &Workspace::windowAdded);
+     std::unique_ptr<KWayland::Client::Surface> surface1 = Test::createSurface();
+diff --git a/src/input.cpp b/src/input.cpp
+index 76e0829..bbdfff4 100644
+--- a/src/input.cpp
++++ b/src/input.cpp
+@@ -2586,18 +2586,21 @@ public:
+ 
+                 if (waylandServer()->seat()->hasImplicitPointerGrab(serial)) {
+                     if (waylandServer()->seat()->startPointerDrag(source, origin, waylandServer()->seat()->pointerPos(), transformation, serial, dragIcon)) {
++                        window->cancelDelayedRaise();
+                         return;
+                     }
+                 }
+ 
+                 if (const auto touchPoint = waylandServer()->seat()->touchPointByImplicitGrabSerial(serial)) {
+                     if (waylandServer()->seat()->startTouchDrag(source, origin, touchPoint->position, transformation, serial, dragIcon)) {
++                        window->cancelDelayedRaise();
+                         return;
+                     }
+                 }
+ 
+                 if (waylandServer()->tabletManagerV2()->seat(waylandServer()->seat())->hasImplicitGrab(serial)) {
+                     if (waylandServer()->seat()->startTabletDrag(source, origin, input()->tablet()->position(), transformation, serial, dragIcon)) {
++                        window->cancelDelayedRaise();
+                         return;
+                     }
+                 }
+diff --git a/src/window.cpp b/src/window.cpp
+index 508c64a..193251b 100644
+--- a/src/window.cpp
++++ b/src/window.cpp
+@@ -1956,6 +1956,11 @@ std::optional<Options::MouseCommand> Window::getMousePressCommand(Qt::MouseButto
+     }
+     if (isActive()) {
+         if (options->isClickRaise() && !isMostRecentlyRaised()) {
++            // A window can already be active with focus-follows-mouse. Keep the
++            // configured raise-on-release behavior for left clicks in that case.
++            if (button == Qt::LeftButton && options->commandWindow1() == Options::MouseActivateRaiseOnReleaseAndPassClick) {
++                return Options::MouseActivateRaiseOnReleaseAndPassClick;
++            }
+             return Options::MouseActivateRaiseAndPassClick;
+         }
+     } else {
+@@ -2384,6 +2389,11 @@ void Window::performDelayedRaise()
+     }
+ }
+ 
++void Window::cancelDelayedRaise()
++{
++    m_delayedRaise = false;
++}
++
+ qreal Window::borderBottom() const
+ {
+     return isDecorated() ? decoration()->borderBottom() : 0;
+diff --git a/src/window.h b/src/window.h
+index 2924a77..8a92b36 100644
+--- a/src/window.h
++++ b/src/window.h
+@@ -1397,6 +1397,7 @@ public:
+      */
+     bool performMousePressCommand(Options::MouseCommand, const QPointF &globalPos);
+     void performMouseReleaseCommand(Options::MouseCommand, const QPointF &globalPos);
++    void cancelDelayedRaise();
+ 
+     // decoration related
+     Qt::Edge titlebarPosition() const;

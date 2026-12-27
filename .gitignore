@@ -1,0 +1,8 @@
+/build-6.8.4/
+/kwin-pack.*/
+*.pkg.tar.zst
+*.pkg.tar.zst.sig
+/build/
+/dist/
+__pycache__/
+*.pyc

@@ -1,0 +1,124 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: Arch KWin
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '27 2 * * *'
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        description: Publish a new release after tests
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: kwin-arch-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      base: ${{ steps.version.outputs.base }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: ./tests/smoke.sh
+      - id: version
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base=$(curl -fsSL --retry 3 https://archlinux.org/packages/extra/x86_64/kwin/json/ | jq -er '.pkgver + "-" + (.pkgrel|tostring)')
+          [[ $base =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]] || ! gh release view "kwin-$base.1" >/dev/null 2>&1; then
+            echo 'build=yes' >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'yes' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      BASE: ${{ needs.check.outputs.base }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Enable software rendering on the disposable runner
+        run: |
+          set -euo pipefail
+          if [[ ! -c /dev/udmabuf ]]; then
+            if ! sudo modprobe udmabuf; then
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+              sudo modprobe udmabuf
+            fi
+            sudo udevadm settle
+          fi
+          test -c /dev/udmabuf
+      - name: Check virtual KWin and cursors in Arch
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP"/{source,out}
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/source"
+          docker run -d --name kwin-ci --device=/dev/udmabuf:/dev/udmabuf:rw \
+            -v "$RUNNER_TEMP/source:/source:ro" -v "$RUNNER_TEMP/out:/out" \
+            -e EXPECTED="$BASE" archlinux:base-devel sleep infinity
+          docker exec kwin-ci bash /source/archlinux/ci.sh prepare
+      - name: Compile, test, package and retest as an unprivileged Arch user
+        run: docker exec kwin-ci bash /source/archlinux/ci.sh build
+      - name: Verify installation guards and release files
+        run: |
+          docker exec kwin-ci bash /source/archlinux/ci.sh verify
+          cd "$RUNNER_TEMP/out"
+          sha256sum -c SHA256SUMS
+          cat TESTS.txt
+      - name: Remove build container
+        if: always()
+        run: docker rm -f kwin-ci || true
+      - name: Publish once, never replace an existing release
+        if: github.event_name == 'schedule' || inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="kwin-$BASE.1"
+          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          cd "$RUNNER_TEMP/out"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "KWin $BASE.1 · Arch Linux x86_64" \
+            --notes "Unofficial build for Arch Linux x86_64 kwin $BASE only. See README for installation and rollback. The patch is GPL-2.0-or-later. Matching modified sources, test results and checksums are attached." \
+            SHA256SUMS TESTS.txt deferred-dnd-raise.patch "kwin-$BASE.1-x86_64.pkg.tar.zst" "kwin-$BASE.1-source.tar.gz"
+
+  notify:
+    needs: [check, build]
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Notify the owner on failure and close resolved incidents
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_RESULT: ${{ needs.check.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          BASE: ${{ needs.check.outputs.base }}
+        run: python3 archlinux/notify.py
