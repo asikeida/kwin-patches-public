@@ -1,0 +1,89 @@
+# Maintainer: asikeida <213184691+asikeida@users.noreply.github.com>
+# SPDX-License-Identifier: GPL-2.0-or-later
+pkgname=kwin-deferred-raise-bin
+pkgver=6.8.4
+pkgrel=1
+# Revision of the patched Arch package, independent of this recipe's pkgrel.
+_kwinrel=3.1
+pkgdesc='KWin Wayland compositor with deferred window raising during drag and drop'
+arch=('x86_64')
+url='https://github.com/asikeida/kwin-patches-public'
+license=('LGPL-2.0-or-later' 'GPL-2.0-or-later')
+depends=(
+  'aurorae'
+  'breeze'
+  'glibc'
+  'iio-sensor-proxy'
+  'plasma-activities'
+  'kauth'
+  'kcmutils'
+  'kcolorscheme'
+  'kconfig'
+  'kcoreaddons'
+  'kcrash'
+  'kdbusaddons'
+  'kdeclarative'
+  'kdecoration'
+  'kglobalaccel'
+  'kglobalacceld'
+  'kguiaddons'
+  'ki18n'
+  'kidletime'
+  'kirigami'
+  'kitemmodels'
+  'knewstuff'
+  'knighttime'
+  'knotifications'
+  'kpackage'
+  'kquickcharts'
+  'krunner'
+  'kscreenlocker'
+  'kservice'
+  'ksvg'
+  'kwayland'
+  'kwidgetsaddons'
+  'kwindowsystem'
+  'kxmlgui'
+  'lcms2'
+  'libcanberra'
+  'libdisplay-info'
+  'libdrm'
+  'libei'
+  'libepoxy'
+  'libevdev'
+  'libgcc'
+  'libinput'
+  'libpipewire'
+  'libqaccessibilityclient-qt6'
+  'libstdc++'
+  'libxcb'
+  'libxcvt'
+  'libxkbcommon'
+  'mesa'
+  'milou'
+  'pipewire-session-manager'
+  'libplasma'
+  'qt6-5compat'
+  'qt6-base'
+  'qt6-declarative'
+  'qt6-svg'
+  'qt6-tools'
+  'systemd-libs'
+  'vulkan-icd-loader'
+  'wayland'
+  'xcb-util-keysyms'
+  'xcb-util-wm'
+)
+optdepends=('plasma-keyboard: virtual keyboard')
+provides=("kwin=$pkgver-$_kwinrel")
+conflicts=('kwin')
+options=('!strip' '!debug' '!lto' '!zipman' '!purge')
+_asset="$pkgname-$pkgver-$_kwinrel.tar.zst"
+source=("$_asset::$url/releases/download/kwin-$pkgver-$_kwinrel/kwin-$pkgver-$_kwinrel-x86_64.pkg.tar.zst")
+noextract=("$_asset")
+sha256sums=('75dc21e0d1e66b5eac7df32375db329611766bddb773a6313800139bc6a17708')
+
+package() {
+  # Keep the KWin payload and file capabilities. makepkg writes fresh metadata.
+  bsdtar -xf "$srcdir/$_asset" -C "$pkgdir" usr
+}

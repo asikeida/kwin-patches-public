@@ -6,3 +6,8 @@
 /dist/
 __pycache__/
 *.pyc
+/aur/*/src/
+/aur/*/pkg/
+/aur/*/*.tar.zst
+/aur/*/*.part
+/aur/*/*.src.tar.*

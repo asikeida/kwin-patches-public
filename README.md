@@ -6,6 +6,10 @@
 
 [English](README.en.md) · [版本与更新](docs/maintenance.md) · [补丁](patches/deferred-dnd-raise.patch) · [验证记录](docs/6.8.4.md)
 
+## 使用 Arch 打包配方
+
+[kwin-deferred-raise-bin](aur/kwin-deferred-raise-bin/PKGBUILD) 从公开 Release 下载固定版本的安装包并验证 SHA-256，无需编译 KWin。请先阅读[安装、更新与回退说明](docs/aur.md)。这种方式会与官方 kwin 冲突，和下面的直接安装方式二选一。
+
 ## 快速安装与更新
 
 适用于使用官方 extra/kwin 的 Arch Linux x86_64。请先完成系统的常规全量更新。需要 git、curl、binutils、util-linux、pacman 和 sudo。以普通用户运行，只在终端确认 pacman 安装时提权。

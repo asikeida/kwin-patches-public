@@ -15,6 +15,9 @@ for tool in pacman pacman-key curl nm flock; do
 done
 version
 installed=$(pacman -Q kwin) || fail '请先安装 Arch 官方 kwin'
+if [[ $installed == "kwin-deferred-raise-bin "* ]]; then
+    fail '当前由 kwin-deferred-raise-bin 提供 KWin，请更新该包。恢复官方版本请用 sudo pacman -Syu extra/kwin'
+fi
 [[ $installed == "kwin $base" || $installed == "kwin $custom" ]] ||
     fail "当前 $installed 与本地 extra/kwin $base 不匹配，请先完成 Arch 全系统更新"
 if [[ $installed == "kwin $custom" && ${1:-} != --dry-run ]] && patched /usr/lib/libkwin.so.6; then
