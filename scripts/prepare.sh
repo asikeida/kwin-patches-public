@@ -23,7 +23,16 @@ download "https://gitlab.archlinux.org/archlinux/packaging/packages/kwin/-/raw/$
         name=${item##*/}
         [[ $item != *::* ]] || name=${item%%::*}
         [[ $name =~ ^[a-zA-Z0-9][a-zA-Z0-9._+-]+$ && $name != PKGBUILD ]] || fail "不支持的文件名 $name"
-        download "${item#*::}" "$name" "${sha256sums[i]}"
+        # Some runners cannot fetch KDE GitLab commit patches. Never relax the
+        # digest check from the distribution recipe authenticated above.
+        cached="$root/archlinux/sources/$name"
+        if [[ $name == *.patch && -f $cached ]]; then
+            cp "$cached" "$name.part"
+            check_sum "${sha256sums[i]}" "$name.part"
+            mv -f -- "$name.part" "$name"
+        else
+            download "${item#*::}" "$name" "${sha256sums[i]}"
+        fi
     done
     tarball="kwin-$ver.tar.xz"
     [[ " ${source[*]} " == *"/$tarball "* ]] || fail 'KDE 源码包布局已改变，请检查配方'

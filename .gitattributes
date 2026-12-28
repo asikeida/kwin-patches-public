@@ -1,2 +1,5 @@
 # A unified diff uses a space to identify unchanged blank lines.
 *.patch whitespace=-blank-at-eol
+
+# Preserve the signed distribution recipe’s exact patch digest.
+archlinux/sources/*.patch whitespace=-blank-at-eol,-blank-at-eof
