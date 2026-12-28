@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>KWin 拖放补丁 · Arch Linux 软件源</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:54rem;padding:4rem 1.45rem;font:17px/1.75 system-ui,sans-serif;color:#18314b;background:#f6f9fc}
+header{display:flex;gap:1rem;align-items:center;font-weight:650;color:#156395}svg{height:2.4rem;width:2.4rem}
+h1{font-size:clamp(2rem,6vw,3.15rem);letter-spacing:-.045em;line-height:1.2;margin:.8em 0 .4em}h2{font-size:1.28rem;margin:2rem 0 .5rem}
+a{color:#07699c;text-underline-offset:4px}pre{overflow:auto;background:#10263a;color:#edf7fd;border-radius:.7rem;padding:1.1rem;font:14px/1.8 monospace}code{overflow-wrap:anywhere}footer{padding-top:1.5rem;border-top:1px solid #8fa9bc;margin-top:2rem;font-size:.95rem}
+@media(prefers-color-scheme:dark){body{color:#e5effc;background:#0e1721}header,a{color:#7cc9ff}}
+</style>
+<header><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><rect x="3" y="5" width="29" height="25" rx="4"/><rect x="16" y="18" width="29" height="25" rx="4" fill="#1596d3" stroke="#1596d3"/><path d="M24 31h13m-6-6 6 6-6 6" stroke="white"/></svg>Arch Linux · x86_64 · Plasma Wayland</header>
+<main>
+<h1>KWin 拖放补丁</h1>
+<p>从后方窗口拖动文件时，保持前方的放置目标可见。当前版本 <strong>@VERSION@</strong>，包含完整的 KWin 软件包。</p>
+<p>这是第三方软件源。启用前请核对<a href="https://github.com/asikeida/kwin-patches-public/blob/main/docs/pacman.md">安装与回退说明</a>中的指纹和兼容版本。信任此密钥会影响整个 pacman 密钥环。</p>
+<h2>签名公钥</h2>
+<a href="repo-key.asc">下载公钥</a> · <code>@PRIMARY@</code>
+<h2>软件源配置</h2>
+<p>导入并验证公钥后，将以下内容追加到官方软件源之后。</p>
+<pre>[kwin-dnd]
+SigLevel = Required TrustedOnly
+Server = https://asikeida.github.io/kwin-patches-public/repo/$arch</pre>
+<h2>安装与更新</h2>
+<pre>sudo pacman -Syu kwin-dnd/kwin-deferred-raise-bin
+sudo pacman -Syu</pre>
+<p>首次安装将替换 kwin。保存工作，完成后注销再登录。需要恢复官方包时，先移除上述配置，再运行 <code>sudo pacman -Syu extra/kwin</code>。</p>
+</main>
+<footer><a href="https://github.com/asikeida/kwin-patches-public/releases/tag/kwin-@VERSION@">源码与测试</a> · <a href="repo/x86_64/kwin-deferred-raise-bin-@VERSION@-x86_64.pkg.tar.zst">安装包</a> · <a href="SHA256SUMS">校验值</a> · <a href="SHA256SUMS.sig">校验文件签名</a></footer>
+</html>

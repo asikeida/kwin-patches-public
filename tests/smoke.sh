@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 set -euo pipefail
 cd "$(dirname "$0")/.."
-for script in ./*.sh scripts/*.sh archlinux/*.sh tests/*.sh; do bash -n "$script"; done
+for script in ./*.sh scripts/*.sh archlinux/*.sh pacman/*.sh tests/*.sh; do bash -n "$script"; done
 git apply --numstat patches/deferred-dnd-raise.patch
 python3 - <<'PY'
 from pathlib import Path
@@ -20,3 +20,4 @@ PY
 ./tests/reminder.sh
 python3 tests/notify.py
 ./tests/release.sh
+./tests/repository.sh

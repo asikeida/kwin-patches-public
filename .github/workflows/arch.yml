@@ -8,6 +8,10 @@ on:
     - cron: '27 2 * * *'
   workflow_dispatch:
     inputs:
+      sync_only:
+        type: boolean
+        description: Sign and deploy the current existing Release without rebuilding
+        default: false
       publish:
         type: boolean
         description: Publish a new release after tests
@@ -23,6 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       base: ${{ steps.version.outputs.base }}
+      deploy: ${{ steps.version.outputs.deploy }}
       build: ${{ steps.version.outputs.build }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -33,13 +38,25 @@ jobs:
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
+          SYNC_ONLY: ${{ inputs.sync_only }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
           set -euo pipefail
           base=$(curl -fsSL --retry 3 https://archlinux.org/packages/extra/x86_64/kwin/json/ | jq -er '.pkgver + "-" + (.pkgrel|tostring)')
           [[ $base =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]
           echo "base=$base" >> "$GITHUB_OUTPUT"
-          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]] || ! gh release view "kwin-$base.1" >/dev/null 2>&1; then
+          version="$base.1"
+          if [[ $SYNC_ONLY == true ]]; then
+            gh release view "kwin-$version" >/dev/null
+            echo 'deploy=yes' >> "$GITHUB_OUTPUT"
+          elif [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
             echo 'build=yes' >> "$GITHUB_OUTPUT"
+            if [[ $PUBLISH == true ]]; then echo 'deploy=yes' >> "$GITHUB_OUTPUT"; fi
+          elif ! gh release view "kwin-$version" >/dev/null 2>&1; then
+            echo 'build=yes' >> "$GITHUB_OUTPUT"
+            echo 'deploy=yes' >> "$GITHUB_OUTPUT"
+          elif ! ./pacman/current.sh "$version"; then
+            echo 'deploy=yes' >> "$GITHUB_OUTPUT"
           fi
 
   build:
@@ -101,8 +118,66 @@ jobs:
             --notes "Unofficial build for Arch Linux x86_64 kwin $BASE only. See README for installation and rollback. The patch is GPL-2.0-or-later. Matching modified sources, test results and checksums are attached." \
             SHA256SUMS TESTS.txt deferred-dnd-raise.patch "kwin-$BASE.1-x86_64.pkg.tar.zst" "kwin-$BASE.1-source.tar.gz"
 
-  notify:
+  sign:
     needs: [check, build]
+    if: >-
+      always() && !cancelled() && github.repository == 'asikeida/kwin-patches-public' &&
+      github.ref == 'refs/heads/main' && needs.check.result == 'success' &&
+      needs.check.outputs.deploy == 'yes' &&
+      (needs.build.result == 'success' || (needs.check.outputs.build != 'yes' && needs.build.result == 'skipped'))
+    runs-on: ubuntu-latest
+    environment: pacman-signing
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.base }}.1
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify Release and repackage the identical payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./pacman/repack.sh "$VERSION"
+      - name: Sign package and both indexes
+        env:
+          PACMAN_SIGNING_SUBKEY: ${{ secrets.PACMAN_SIGNING_SUBKEY }}
+        run: ./pacman/sign.sh "$RUNNER_TEMP/repack/site" "$VERSION"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
+        with:
+          path: ${{ runner.temp }}/repack/site
+
+  deploy:
+    needs: [sign, check]
+    if: always() && !cancelled() && needs.sign.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+      - name: Verify signatures from the public site
+        env:
+          VERSION: ${{ needs.check.outputs.base }}.1
+        run: |
+          for attempt in {1..6}; do
+            if ./pacman/verify.sh "$VERSION"; then exit 0; fi
+            sleep 15
+          done
+          exit 1
+
+  notify:
+    needs: [check, build, sign, deploy]
     if: >-
       always() && !cancelled() && github.ref == 'refs/heads/main' &&
       github.event_name != 'pull_request'
@@ -120,5 +195,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CHECK_RESULT: ${{ needs.check.result }}
           BUILD_RESULT: ${{ needs.build.result }}
+          SIGN_RESULT: ${{ needs.sign.result }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
           BASE: ${{ needs.check.outputs.base }}
         run: python3 archlinux/notify.py

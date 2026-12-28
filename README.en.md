@@ -4,6 +4,10 @@ An unofficial drag-and-drop patch for Arch Linux x86_64 on Plasma Wayland. Start
 
 Keep click raise enabled and select “Activate, pass click and raise on release” for the left button. This helps when focus follows the mouse. Test with two overlapping Dolphin windows, then try cancelling a drag with Esc and clicking again.
 
+## Signed pacman repository
+
+The [kwin-dnd repository](https://asikeida.github.io/kwin-patches-public/) offers signed packages and signed databases. See the [setup and rollback guide](docs/pacman.md). Verify the fingerprint independently before trusting the key globally. After setup, install with `sudo pacman -Syu kwin-dnd/kwin-deferred-raise-bin`. Use `sudo pacman -Syu` for future updates. Choose one installation method.
+
 ## Alternative Arch package
 
 Review the [kwin-deferred-raise-bin recipe](aur/kwin-deferred-raise-bin/PKGBUILD) and run `makepkg -si` in that directory on a fully updated, matching Arch installation. This package provides and conflicts with kwin. Use only one installation method. Update the separate package through its recipe, or restore stock KWin with `sudo pacman -Syu extra/kwin`. Save your work and log out and in again after changing packages.

@@ -25,7 +25,9 @@ def report(env, request=api):
     pages = request(f"{endpoint}?state=open&creator=github-actions%5Bbot%5D&per_page=100")
     incidents = {issue["title"]: issue["number"] for page in pages for issue in page
                  if "pull_request" not in issue and issue["user"]["login"] == "github-actions[bot]"}
-    for label, status in [("检查", check), ("构建或发布", build)]:
+    stages = [("检查", check), ("构建或发布", build),
+              ("仓库签名", env.get("SIGN_RESULT")), ("Pages 部署", env.get("DEPLOY_RESULT"))]
+    for label, status in stages:
         if status not in ("success", "failure"):
             continue
         title = f"[CI] Arch KWin {label}失败"

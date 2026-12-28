@@ -6,6 +6,10 @@
 
 [English](README.en.md) · [版本与更新](docs/maintenance.md) · [补丁](patches/deferred-dnd-raise.patch) · [验证记录](docs/6.8.4.md)
 
+## 通过 pacman 更新
+
+[签名软件源](https://asikeida.github.io/kwin-patches-public/) 提供 `kwin-deferred-raise-bin`。请先按[配置与回退指南](docs/pacman.md)核对指纹、导入公钥并添加软件源，再运行 `sudo pacman -Syu kwin-dnd/kwin-deferred-raise-bin`。后续通过 `sudo pacman -Syu` 更新。以下安装方式任选一种。
+
 ## 使用 Arch 打包配方
 
 [kwin-deferred-raise-bin](aur/kwin-deferred-raise-bin/PKGBUILD) 从公开 Release 下载固定版本的安装包并验证 SHA-256，无需编译 KWin。请先阅读[安装、更新与回退说明](docs/aur.md)。这种方式会与官方 kwin 冲突，和下面的直接安装方式二选一。
